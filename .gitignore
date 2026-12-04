@@ -1,0 +1,7 @@
+/target
+/result
+.direnv/
+.aoc-session
+inputs/*.txt
+!inputs/.gitkeep
+.DS_Store

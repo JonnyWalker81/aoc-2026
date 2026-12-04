@@ -1,0 +1,13 @@
+[package]
+name = "aoc-2026"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+itertools = "0.13"
+regex = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
