@@ -52,12 +52,14 @@ Commands registered:
 | `:AocRun [day]`  | Build + run the day (release). Output in a terminal. |
 | `:AocOpen [day]` | Edit `src/bin/dayNN.rs`, scaffolding if missing      |
 
-Leader maps (normal mode, in this project):
+Leader maps (normal mode, in this project; `d` for day — `<leader>a`
+is reserved by avante):
 
-- `<leader>an` — new day (today)
-- `<leader>ap` — pull input (today)
-- `<leader>ar` — run current day
-- `<leader>ao` — open current day
+- `<leader>dn` — new day (today)
+- `<leader>dp` — pull input (today)
+- `<leader>dr` — run current day
+- `<leader>do` — open current day
+- `<leader>dq` — close the output window
 
 `[day]` is optional. When omitted, the commands pick the day from the buffer
 name (`day03.rs` → 3) or fall back to today's date.
