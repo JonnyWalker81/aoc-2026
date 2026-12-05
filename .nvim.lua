@@ -3,7 +3,7 @@
 -- Loaded by Neovim's `exrc` after `:trust`, or by cipher-nixvim's
 -- VimEnter autocmd (no trust needed). Provides:
 --   :AocNew [day] :AocPull [day] :AocRun [day] :AocOpen [day]
---   <leader>d{n,p,r,o,q} keymaps  ("d" for day; <leader>a is avante)
+--   <leader>z{n,p,r,o,q} keymaps  (<leader>a is avante, <leader>d is debug)
 --
 -- Output from :AocRun / :AocPull / :AocNew streams into a single reusable
 -- terminal split at the bottom. Press `q` or `<Esc><Esc>` in normal mode
@@ -165,26 +165,26 @@ vim.api.nvim_create_user_command("AocOpen",  function(c) M.open(c.args)  end, { 
 vim.api.nvim_create_user_command("AocClose", function()  M.close()       end, { desc = "AoC: close the output window" })
 
 -- ---------------------------------------------------------------------------
--- Keymaps.  <leader>d{...} — "d" for day (<leader>a is reserved by avante).
+-- Keymaps.  <leader>z — <leader>a is avante (AI), <leader>d is debug.
 
 local function nmap(lhs, rhs, desc)
   vim.keymap.set("n", lhs, rhs, { silent = true, desc = desc })
 end
 
-nmap("<Leader>dn", "<cmd>AocNew<CR>",   "AoC: new day (today)")
-nmap("<Leader>dp", "<cmd>AocPull<CR>",  "AoC: pull input (today)")
-nmap("<Leader>dr", "<cmd>AocRun<CR>",   "AoC: run current day")
-nmap("<Leader>do", "<cmd>AocOpen<CR>",  "AoC: open current day")
-nmap("<Leader>dq", "<cmd>AocClose<CR>", "AoC: close output window")
+nmap("<Leader>zn", "<cmd>AocNew<CR>",   "AoC: new day (today)")
+nmap("<Leader>zp", "<cmd>AocPull<CR>",  "AoC: pull input (today)")
+nmap("<Leader>zr", "<cmd>AocRun<CR>",   "AoC: run current day")
+nmap("<Leader>zo", "<cmd>AocOpen<CR>",  "AoC: open current day")
+nmap("<Leader>zq", "<cmd>AocClose<CR>", "AoC: close output window")
 
 -- Register the group name for which-key if present.  which-key v3 uses
 -- `wk.add({ ... })`, older versions used `wk.register({ ... })`.
 local ok_wk, wk = pcall(require, "which-key")
 if ok_wk then
   if type(wk.add) == "function" then
-    wk.add({ { "<Leader>d", group = "aoc", icon = "🎄" } })
+    wk.add({ { "<Leader>z", group = "aoc", icon = "🎄" } })
   elseif type(wk.register) == "function" then
-    wk.register({ ["<Leader>d"] = { name = "aoc" } })
+    wk.register({ ["<Leader>z"] = { name = "aoc" } })
   end
 end
 
