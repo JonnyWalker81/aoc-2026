@@ -1,12 +1,18 @@
 -- Advent of Code 2026 — project-local commands.
 --
--- Loaded by Neovim's `exrc` when the project is trusted (see `:help 'exrc'`
--- and `:trust`). Provides :AocNew / :AocPull / :AocRun / :AocOpen.
+-- Loaded by Neovim's `exrc` after `:trust`, or by cipher-nixvim's
+-- VimEnter autocmd (no trust needed). Provides:
+--   :AocNew [day] :AocPull [day] :AocRun [day] :AocOpen [day]
+--   <leader>a{n,p,r,o} keymaps
+--
+-- Output from :AocRun / :AocPull / :AocNew streams into a single reusable
+-- terminal split at the bottom. Press `q` or `<Esc><Esc>` in normal mode
+-- to dismiss it; it never stacks.
 ---@diagnostic disable: undefined-global
 
-local M = {}
-
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
+
+local M = {}
 
 local function pad(day)
   return string.format("%02d", tonumber(day))
@@ -26,55 +32,102 @@ local function resolve_day(arg)
   return n
 end
 
--- Run a script and stream output into a dedicated split so the user can see
--- progress and keep editing.  Opens a horizontal terminal at the bottom.
-local function run_script(script, args, opts)
-  opts = opts or {}
-  local cmd = { script }
-  for _, a in ipairs(args) do
-    cmd[#cmd + 1] = tostring(a)
-  end
+-- ---------------------------------------------------------------------------
+-- Output window: single reusable terminal split, never stacks.
 
-  local title = opts.title or vim.fn.fnamemodify(script, ":t")
+local function find_aoc_window()
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.b[buf].aoc_output then
+      return win, buf
+    end
+  end
+  return nil, nil
+end
+
+local function close_aoc_window()
+  local win, buf = find_aoc_window()
+  if buf and vim.api.nvim_buf_is_valid(buf) then
+    local chan = vim.b[buf].terminal_job_id
+    if chan then pcall(vim.fn.jobstop, chan) end
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end
+  if win and vim.api.nvim_win_is_valid(win) then
+    pcall(vim.api.nvim_win_close, win, true)
+  end
+end
+
+local function open_aoc_window(title)
+  close_aoc_window()
+  local prev_win = vim.api.nvim_get_current_win()
   vim.cmd("botright 15split")
   vim.cmd("enew")
   local buf = vim.api.nvim_get_current_buf()
-  vim.bo[buf].bufhidden = "wipe"
+  local win = vim.api.nvim_get_current_win()
+
+  vim.b[buf].aoc_output = true
   vim.b[buf].aoc_title = title
+  vim.bo[buf].bufhidden = "wipe"
+  vim.wo[win].number = false
+  vim.wo[win].relativenumber = false
+  vim.wo[win].signcolumn = "no"
+  vim.wo[win].winfixheight = true
+
+  local close = function()
+    local w = find_aoc_window()
+    if w then pcall(vim.api.nvim_win_close, w, true) end
+  end
+
+  -- Normal-mode dismiss: single-key q, or <Esc><Esc>.
+  vim.keymap.set("n", "q",        close, { buffer = buf, silent = true, desc = "AoC: close output" })
+  vim.keymap.set("n", "<Esc>",    close, { buffer = buf, silent = true, desc = "AoC: close output" })
+  -- Terminal-mode <Esc> drops into normal mode (so subsequent <Esc> or q closes).
+  vim.keymap.set("t", "<Esc>",    [[<C-\><C-n>]], { buffer = buf, silent = true, desc = "AoC: exit terminal mode" })
+  vim.keymap.set("t", "<C-q>",    close, { buffer = buf, silent = true, desc = "AoC: close output" })
+
+  return buf, win, prev_win
+end
+
+local function run_script(script, args, opts)
+  opts = opts or {}
+  local cmd = { script }
+  for _, a in ipairs(args) do cmd[#cmd + 1] = tostring(a) end
+
+  local title = opts.title or vim.fn.fnamemodify(script, ":t")
+  local buf, _, prev_win = open_aoc_window(title)
 
   vim.fn.jobstart(cmd, {
     cwd = root,
     term = true,
     on_exit = function(_, code)
       vim.schedule(function()
+        vim.cmd("checktime")
         if opts.on_exit then opts.on_exit(code) end
-        if code == 0 and opts.reload_input then
-          -- If an input file is now on disk, drop into it for a quick peek.
-          local p = opts.reload_input
-          if vim.fn.filereadable(p) == 1 then
-            vim.cmd("checktime")
-          end
+        if vim.api.nvim_buf_is_valid(buf) then
+          vim.b[buf].aoc_title = string.format("%s [exit %d]", title, code)
         end
       end)
     end,
   })
-  vim.cmd("startinsert")
+
+  -- Stay in normal mode on the terminal buffer so q/<Esc> work.
+  vim.cmd("stopinsert")
+  if prev_win and vim.api.nvim_win_is_valid(prev_win) then
+    vim.api.nvim_set_current_win(prev_win)
+  end
 end
+
+-- ---------------------------------------------------------------------------
+-- Commands.
 
 function M.new(day)
   day = resolve_day(day)
-  run_script(root .. "/scripts/new-day.sh", { day }, {
-    title = "aoc new " .. pad(day),
-    reload_input = root .. "/inputs/day" .. pad(day) .. ".txt",
-  })
+  run_script(root .. "/scripts/new-day.sh", { day }, { title = "aoc new " .. pad(day) })
 end
 
 function M.pull(day)
   day = resolve_day(day)
-  run_script(root .. "/scripts/pull.sh", { day }, {
-    title = "aoc pull " .. pad(day),
-    reload_input = root .. "/inputs/day" .. pad(day) .. ".txt",
-  })
+  run_script(root .. "/scripts/pull.sh", { day }, { title = "aoc pull " .. pad(day) })
 end
 
 function M.run(day, extra)
@@ -83,9 +136,7 @@ function M.run(day, extra)
   if extra and extra ~= "" then
     for a in extra:gmatch("%S+") do args[#args + 1] = a end
   end
-  run_script(root .. "/scripts/run.sh", args, {
-    title = "aoc run " .. pad(day),
-  })
+  run_script(root .. "/scripts/run.sh", args, { title = "aoc run " .. pad(day) })
 end
 
 function M.open(day)
@@ -101,29 +152,41 @@ function M.open(day)
   vim.cmd("edit " .. vim.fn.fnameescape(src))
 end
 
-vim.api.nvim_create_user_command("AocNew", function(cmd) M.new(cmd.args) end, {
-  nargs = "?", desc = "AoC: scaffold a new day and pull input",
-})
-vim.api.nvim_create_user_command("AocPull", function(cmd) M.pull(cmd.args) end, {
-  nargs = "?", desc = "AoC: pull puzzle input for a day",
-})
-vim.api.nvim_create_user_command("AocRun", function(cmd)
-  local parts = vim.split(cmd.args, "%s+", { trimempty = true })
-  local day = parts[1]
-  table.remove(parts, 1)
-  M.run(day, table.concat(parts, " "))
-end, { nargs = "*", desc = "AoC: run a day's solution (release); extra args forwarded to cargo" })
-vim.api.nvim_create_user_command("AocOpen", function(cmd) M.open(cmd.args) end, {
-  nargs = "?", desc = "AoC: open a day's source file",
-})
+function M.close() close_aoc_window() end
 
--- Handy leader-prefixed keymaps, only active in this project.
-local map = function(lhs, rhs, desc)
+vim.api.nvim_create_user_command("AocNew",   function(c) M.new(c.args)   end, { nargs = "?", desc = "AoC: scaffold a new day + pull input" })
+vim.api.nvim_create_user_command("AocPull",  function(c) M.pull(c.args)  end, { nargs = "?", desc = "AoC: pull puzzle input" })
+vim.api.nvim_create_user_command("AocRun",   function(c)
+  local parts = vim.split(c.args, "%s+", { trimempty = true })
+  local day = parts[1]; table.remove(parts, 1)
+  M.run(day, table.concat(parts, " "))
+end, { nargs = "*", desc = "AoC: run a day (release); trailing args forwarded to cargo" })
+vim.api.nvim_create_user_command("AocOpen",  function(c) M.open(c.args)  end, { nargs = "?", desc = "AoC: open a day's source file" })
+vim.api.nvim_create_user_command("AocClose", function()  M.close()       end, { desc = "AoC: close the output window" })
+
+-- ---------------------------------------------------------------------------
+-- Keymaps.  <leader>a{...} — "a" for AoC.
+
+local function nmap(lhs, rhs, desc)
   vim.keymap.set("n", lhs, rhs, { silent = true, desc = desc })
 end
-map("<Leader>an", ":AocNew<CR>",  "AoC: new day (today)")
-map("<Leader>ap", ":AocPull<CR>", "AoC: pull input (today)")
-map("<Leader>ar", ":AocRun<CR>",  "AoC: run current day")
-map("<Leader>ao", ":AocOpen<CR>", "AoC: open current day")
+
+nmap("<Leader>an", "<cmd>AocNew<CR>",   "AoC: new day (today)")
+nmap("<Leader>ap", "<cmd>AocPull<CR>",  "AoC: pull input (today)")
+nmap("<Leader>ar", "<cmd>AocRun<CR>",   "AoC: run current day")
+nmap("<Leader>aR", "<cmd>AocRun<CR>",   "AoC: run current day")  -- shift-friendly alias
+nmap("<Leader>ao", "<cmd>AocOpen<CR>",  "AoC: open current day")
+nmap("<Leader>aq", "<cmd>AocClose<CR>", "AoC: close output window")
+
+-- Register the group name for which-key if present.
+local ok_wk, wk = pcall(require, "which-key")
+if ok_wk then
+  local register = wk.add or wk.register
+  if register == wk.add then
+    wk.add({ { "<Leader>a", group = "aoc" } })
+  else
+    wk.register({ ["<Leader>a"] = { name = "aoc" } })
+  end
+end
 
 return M
